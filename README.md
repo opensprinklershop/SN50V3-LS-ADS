@@ -481,3 +481,19 @@ Im Root-Verzeichnis dieses Projekts befindet sich das PowerShell-Skript `flash_f
     *   [UART Flash Anleitung](http://wiki.dragino.com/xwiki/bin/view/Main/UART%20Access%20for%20LoRa%20ST%20v4%20base%20model/)
     *   [OTA Firmware Update](http://wiki.dragino.com/xwiki/bin/view/Main/Firmware%20OTA%20Update%20for%20Sensors/)
     *   [Original Dragino Wiki für SN50v3-LB](https://wiki.dragino.com/xwiki/bin/view/Main/User%20Manual%20for%20LoRaWAN%20End%20Nodes/SN50v3-LB/)
+
+---
+
+## Sicherheit
+
+Abweichungen von der Original-Dragino-Firmware an der Konsole (USB und Bluetooth):
+
+- **Sperre nach Fehlversuchen:** drei freie Passwortversuche, danach 30 s Wartezeit, die sich mit jedem weiteren Fehlversuch verdoppelt (maximal 32 min). Die Sperre endet mit Ablauf der Zeit oder einem Neustart.
+- **`AT+DEBUG` erst nach der Anmeldung.** Die Original-Firmware nahm den Befehl ohne Passwort an.
+- **Passwort:** `AT+PWORD` verlangt mindestens 3 Byte (6 Hex-Zeichen), höchstens 8 Byte. Das Passwort ab Werk (Aufkleber) bleibt beim Flashen erhalten, es wird aus dem Schlüsselbereich des Geräts gebildet. Nur ohne gespeicherte Schlüssel gilt `123456`.
+- **Eingabeprüfung:** Die Hex-Umwandlung schrieb bei Eingaben mit 11, 23 oder 47 Zeichen über den Puffer hinaus, auch schon bei der Passwortabfrage. Das ist behoben, ebenso bei `AT+RXDATEST`.
+- **Bluetooth:** `AT+BLE=0` schaltet Bluetooth direkt nach dem Start ab (wirksam nach `ATZ`); die ACT-Taste weckt es weiterhin für 60 s. `AT+BLE=1` ist der Auslieferungszustand. Das BLE-Modul (DX-BT24) kann weder Kopplung noch Verschlüsselung, das Passwort ist in einer Bluetooth-Sitzung mitlesbar. Fest installierte Geräte deshalb per USB konfigurieren und `AT+BLE=0` setzen.
+
+Downlinks sind durch LoRaWAN verschlüsselt und authentifiziert; AT-Befehle per Downlink gibt es in dieser Firmware nicht.
+
+Offen: Einen Ausleseschutz für den ASR6601 setzt die Firmware nicht. Das Firmware-Update über den Dragino-Bootloader (UART/BLE) ist nicht signiert; als Update-PIN dienen laut Dragino die letzten 8 Byte des APPSKEY.

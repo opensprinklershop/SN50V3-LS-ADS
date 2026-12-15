@@ -127,6 +127,7 @@ uint32_t uuid1_in_sflash,uuid2_in_sflash;
 uint8_t device_UUID_error_status=0;
 uint8_t password_len;
 uint8_t password_get[8];
+uint8_t ble_off;                 /* 1: BLE module is hibernated right after boot (AT+BLE=0) */
 uint8_t inmode,inmode2,inmode3;
 uint8_t decrypt_flag=0;
 
@@ -1240,6 +1241,7 @@ void Flash_Store_Config(void)
 	store_config_in_flash[67]=unconfirmed_uplink_change_to_confirmed_uplink_timeout & 0xFF;
 	
 	store_config_in_flash[68]=mac_response_flag;
+	store_config_in_flash[79]=ble_off;
 	
 	store_config_in_flash[69]=power_5v_time>>8 & 0xFF;
 	store_config_in_flash[70]=power_5v_time;
@@ -1423,6 +1425,7 @@ void Flash_Read_Config(void)
 	GapValue=(float)((read_config_in_flash[74]<<24 | read_config_in_flash[75]<<16 | read_config_in_flash[76]<<8 | read_config_in_flash[77])/10.0);
 	
 	pwm_timer=read_config_in_flash[78];;
+	ble_off=(read_config_in_flash[79]==1);
 }
 
 uint8_t string_touint(void)

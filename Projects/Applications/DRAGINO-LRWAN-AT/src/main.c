@@ -45,6 +45,7 @@ static uint8_t AppDataBuff[LORAWAN_APP_DATA_BUFF_SIZE];
 
 __IO bool ble_sleep_flags=0;
 __IO bool ble_sleep_command=0;
+extern uint8_t ble_off;
 __IO bool wakeup_pa8_flag=0,wakeup_pa4_flag=0,wakeup_pb15_flag=0;
 __IO bool uplink_data_status=0;
 __IO bool manyuplink_data_status=0;
@@ -338,6 +339,11 @@ int main(void)
 		BSP_sensor_Init();
 		StartIWDGRefresh();		
 	  LoraStartCheckBLE();
+	  if(ble_off)                          /* AT+BLE=0: hibernate the module at once, the ACT button still wakes it */
+	  {
+	    TimerStop( &CheckBLETimesTimer );
+	    ble_sleep_command=1;
+	  }
 	  LOG_PRINTF(LL_DEBUG,"OpenSprinklerShop-Edition\r\n");
 	
 	  if(debug_flags==1)

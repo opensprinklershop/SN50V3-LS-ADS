@@ -83,6 +83,7 @@
 #define AT_SETMAXNBTRANS    "+SETMAXNBTRANS"
 #define AT_GETSENSORVALUE   "+GETSENSORVALUE"
 #define AT_SMT50            "+SMT50"
+#define AT_BLE              "+BLE"
 #define AT_DISFCNTCHECK 		"+DISFCNTCHECK"
 #define AT_DISMACANS 	   	  "+DISMACANS"
 #define AT_RXDATEST  			  "+RXDATEST"
