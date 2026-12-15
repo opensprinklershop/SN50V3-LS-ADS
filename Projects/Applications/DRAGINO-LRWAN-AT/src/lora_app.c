@@ -128,6 +128,7 @@ uint8_t device_UUID_error_status=0;
 uint8_t password_len;
 uint8_t password_get[8];
 uint8_t ble_off;                 /* 1: BLE module is hibernated right after boot (AT+BLE=0) */
+uint8_t pw_fail_stored;          /* wrong console passwords so far, kept across resets (0 or 3..9) */
 uint8_t inmode,inmode2,inmode3;
 uint8_t decrypt_flag=0;
 
@@ -1080,6 +1081,9 @@ void Flash_Store_Config(void)
 {
 	uint8_t store_config_in_flash[128];
 	
+	/* bytes without an assignment below used to hold stack garbage */
+	memset(store_config_in_flash,0,sizeof(store_config_in_flash));
+	
 	while(print_isdone()==0);
 	
 	store_config_in_flash[0]=0x11;//FDR_status
@@ -1241,7 +1245,11 @@ void Flash_Store_Config(void)
 	store_config_in_flash[67]=unconfirmed_uplink_change_to_confirmed_uplink_timeout & 0xFF;
 	
 	store_config_in_flash[68]=mac_response_flag;
-	store_config_in_flash[79]=ble_off;
+	/* Marker values instead of 0/1: configurations written by older firmware carry
+	   random data in these bytes. */
+	store_config_in_flash[100]=ble_off ? 0xB0 : 0x00;
+	store_config_in_flash[101]=pw_fail_stored ? (0xA0 | pw_fail_stored) : 0x00;
+	store_config_in_flash[102]=pw_fail_stored ? (uint8_t)~store_config_in_flash[101] : 0x00;
 	
 	store_config_in_flash[69]=power_5v_time>>8 & 0xFF;
 	store_config_in_flash[70]=power_5v_time;
@@ -1425,7 +1433,12 @@ void Flash_Read_Config(void)
 	GapValue=(float)((read_config_in_flash[74]<<24 | read_config_in_flash[75]<<16 | read_config_in_flash[76]<<8 | read_config_in_flash[77])/10.0);
 	
 	pwm_timer=read_config_in_flash[78];;
-	ble_off=(read_config_in_flash[79]==1);
+	ble_off=(read_config_in_flash[100]==0xB0);
+	pw_fail_stored=0;
+	if((read_config_in_flash[101]>=0xA3)&&(read_config_in_flash[101]<=0xA9)&&(read_config_in_flash[102]==(uint8_t)~read_config_in_flash[101]))
+	{
+		pw_fail_stored=read_config_in_flash[101]&0x0F;
+	}
 }
 
 uint8_t string_touint(void)

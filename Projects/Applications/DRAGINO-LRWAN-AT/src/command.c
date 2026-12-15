@@ -48,6 +48,8 @@ static void OnPwLockEvent(void);
 static uint8_t pw_fail = 0;            /* consecutive wrong passwords */
 static volatile bool pw_locked = false;
 extern uint8_t ble_off;
+extern uint8_t pw_fail_stored;
+static void pw_lock_start(void);
 static void OnTimerATcommandsEvent(void);
 static uint8_t at_PASSWORD_comp(char *argv);
 uint8_t dwelltime;
@@ -3716,6 +3718,11 @@ static uint8_t at_PASSWORD_comp(char *argv)
 	if(password_comp(password_get,buf,scan_len,password_len)==1)
 	{
 		pw_fail=0;
+		if(pw_fail_stored!=0)
+		{
+			pw_fail_stored=0;
+			Flash_Store_Config();
+		}
 	  TimerInit( &ATcommandsTimer, OnTimerATcommandsEvent );
     TimerSetValue(  &ATcommandsTimer, 300000);//timeout=5 min
     TimerStart( &ATcommandsTimer );
@@ -3731,18 +3738,39 @@ static uint8_t at_PASSWORD_comp(char *argv)
     atcmd_index = 0;
     memset(atcmd, 0xff, ATCMD_SIZE);
 		LOG_PRINTF(LL_DEBUG,"Incorrect Password\n\r");
-		/* 3 free attempts, then 30 s, 60 s, ... up to 32 min per further attempt */
-		if(++pw_fail>=3)
+		/* The BLE module sits on the same UART and its own messages arrive here too.
+		   Only valid hex of the right length counts as an attempt; anything else can
+		   never match, so not counting it gives nothing away.
+		   3 free attempts, then 30 s, 60 s, ... up to 32 min per further attempt.
+		   The counter is stored, a reset does not hand out new free attempts. */
+		if((scan_len==password_len)&&(++pw_fail>=3))
 		{
 			if(pw_fail>9)
 				pw_fail=9;
-			pw_locked=true;
-			TimerInit( &PwLockTimer, OnPwLockEvent );
-			TimerSetValue( &PwLockTimer, 30000UL<<(pw_fail-3) );
-			TimerStart( &PwLockTimer );
+			pw_fail_stored=pw_fail;
+			Flash_Store_Config();
+			pw_lock_start();
 		}
 		return 0;
   }
+}
+
+static void pw_lock_start(void)
+{
+	pw_locked=true;
+	TimerInit( &PwLockTimer, OnPwLockEvent );
+	TimerSetValue( &PwLockTimer, 30000UL<<(pw_fail-3) );
+	TimerStart( &PwLockTimer );
+}
+
+/* call once after Flash_Read_Config() */
+void linkwan_at_lock_restore(void)
+{
+	if(pw_fail_stored>=3)
+	{
+		pw_fail=pw_fail_stored;
+		pw_lock_start();
+	}
 }
 
 static void OnPwLockEvent(void)

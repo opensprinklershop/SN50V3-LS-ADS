@@ -488,7 +488,7 @@ Im Root-Verzeichnis dieses Projekts befindet sich das PowerShell-Skript `flash_f
 
 Abweichungen von der Original-Dragino-Firmware an der Konsole (USB und Bluetooth):
 
-- **Sperre nach Fehlversuchen:** drei freie Passwortversuche, danach 30 s Wartezeit, die sich mit jedem weiteren Fehlversuch verdoppelt (maximal 32 min). Die Sperre endet mit Ablauf der Zeit oder einem Neustart.
+- **Sperre nach Fehlversuchen:** drei freie Passwortversuche, danach 30 s Wartezeit, die sich mit jedem weiteren Fehlversuch verdoppelt (maximal 32 min). Während der Sperre wird auch das richtige Passwort abgewiesen; sie endet mit Ablauf der Wartezeit. Der Zähler übersteht einen Neustart und wird durch eine erfolgreiche Anmeldung zurückgesetzt. Als Versuch zählen nur gültige Hex-Eingaben mit der Länge des Passworts, damit Meldungen des Bluetooth-Moduls die Sperre nicht auslösen.
 - **`AT+DEBUG` erst nach der Anmeldung.** Die Original-Firmware nahm den Befehl ohne Passwort an.
 - **Passwort:** `AT+PWORD` verlangt mindestens 3 Byte (6 Hex-Zeichen), höchstens 8 Byte. Das Passwort ab Werk (Aufkleber) bleibt beim Flashen erhalten, es wird aus dem Schlüsselbereich des Geräts gebildet. Nur ohne gespeicherte Schlüssel gilt `123456`.
 - **Eingabeprüfung:** Die Hex-Umwandlung schrieb bei Eingaben mit 11, 23 oder 47 Zeichen über den Puffer hinaus, auch schon bei der Passwortabfrage. Das ist behoben, ebenso bei `AT+RXDATEST`.

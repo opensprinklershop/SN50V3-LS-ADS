@@ -339,6 +339,7 @@ int main(void)
 		BSP_sensor_Init();
 		StartIWDGRefresh();		
 	  LoraStartCheckBLE();
+	  linkwan_at_lock_restore();
 	  if(ble_off)                          /* AT+BLE=0: hibernate the module at once, the ACT button still wakes it */
 	  {
 	    TimerStop( &CheckBLETimesTimer );

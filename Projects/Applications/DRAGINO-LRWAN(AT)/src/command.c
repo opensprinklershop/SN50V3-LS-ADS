@@ -40,6 +40,13 @@ static char ReceivedData[255];
 static unsigned ReceivedDataSize = 0;
 static uint8_t ReceivedDataPort=0;
 static TimerEvent_t ATcommandsTimer;
+static TimerEvent_t PwLockTimer;
+static void OnPwLockEvent(void);
+static uint8_t pw_fail = 0;            /* consecutive wrong passwords */
+static volatile bool pw_locked = false;
+extern uint8_t ble_off;
+extern uint8_t pw_fail_stored;
+static void pw_lock_start(void);
 static void OnTimerATcommandsEvent(void);
 static uint8_t at_PASSWORD_comp(char *argv);
 uint8_t dwelltime;
@@ -188,6 +195,7 @@ static int at_smt50_func(int opt, int argc, char *argv[]);
 static int at_disfcntcheck_func(int opt, int argc, char *argv[]);
 static int at_dismacans_func(int opt, int argc, char *argv[]);
 static int at_rxdatatest_func(int opt, int argc, char *argv[]);
+static int at_ble_func(int opt, int argc, char *argv[]);
 
 static at_cmd_t g_at_table[] = {
 	  {AT_DEBUG, at_debug_func},
@@ -257,6 +265,7 @@ static at_cmd_t g_at_table[] = {
 		{AT_DISFCNTCHECK, at_disfcntcheck_func},		
 		{AT_DISMACANS, at_dismacans_func},
 		{AT_RXDATEST,at_rxdatatest_func},
+		{AT_BLE, at_ble_func},
 };
 
 #define AT_TABLE_SIZE	(sizeof(g_at_table) / sizeof(at_cmd_t))
@@ -348,6 +357,8 @@ static int hex2bin(const char *hex, uint8_t *bin, uint16_t bin_length)
           num_chars++;
           if (num_chars >= 2) {
               num_chars = 0;
+              if (cur - bin >= bin_length)
+                  return -1;
               *cur++ = byte;
               byte = 0;
              } else {
@@ -2113,7 +2124,7 @@ static int at_pword_func(int opt, int argc, char *argv[])
 					
 						length = hex2bin((const char *)argv[0], buf, 8);    
 					
-						if((length >= 2)&&(length <= 8))
+						if((length >= 3)&&(length <= 8))
 					  {
 							for(uint8_t i=0;i<8;i++)
 							{
@@ -2138,7 +2149,7 @@ static int at_pword_func(int opt, int argc, char *argv[])
 								
 				case DESC_CMD: {
 					ret = LWAN_SUCCESS;
-					snprintf((char *)atcmd, ATCMD_SIZE, "Set password,2 to 8 bytes\r\n");
+					snprintf((char *)atcmd, ATCMD_SIZE, "Set password,3 to 8 bytes\r\n");
 					break;
 				}
         default: break;
@@ -3523,6 +3534,7 @@ static int at_rxdatatest_func(int opt, int argc, char *argv[])
         case SET_CMD: {
             if(argc < 1) break;
             
+						if(strlen((const char *)argv[0]) > 2*sizeof(buff)) break;   /* rxdata_change_hex() does not know the buffer size */
 						length=rxdata_change_hex((const char *)argv[0], buff);
 					
 			   		lora_AppData_t rxappData;
@@ -3669,12 +3681,7 @@ void linkwan_at_process(void)
 	}
 	else
 	{
-		if((atcmd[0] == 'A')&&(atcmd[1] == 'T')&&(atcmd[2] == '+')&&(atcmd[3] == 'D')&&(atcmd[4] == 'E')
-							&&(atcmd[5] == 'B')&&(atcmd[6] == 'U')&&(atcmd[7] == 'G')&&(atcmd[8] == '\0'))  //AT+DEBUG
-		{
-				 ret = g_at_table[0].fn(EXECUTE_CMD, argc, argv);         					
-		}			
-		else if(at_PASSWORD_comp((char *) atcmd)==1)
+		if(at_PASSWORD_comp((char *) atcmd)==1)
 		{
 			pwflag=1;
 			ret = LWAN_SUCCESS;
@@ -3717,11 +3724,27 @@ static uint8_t at_PASSWORD_comp(char *argv)
 {
 	uint8_t scan_len=0;	
   uint8_t buf[10];
-					
-	scan_len=hex2bin((const char *)argv, buf, 8);   
+	int len;
+
+	if(pw_locked)
+	{
+    atcmd_index = 0;
+    memset(atcmd, 0xff, ATCMD_SIZE);
+		LOG_PRINTF(LL_DEBUG,"Locked, retry later\n\r");
+		return 0;
+	}
+
+	len=hex2bin((const char *)argv, buf, 8);
+	scan_len=(len<0)?0:len;
 
 	if(password_comp(password_get,buf,scan_len,password_len)==1)
 	{
+		pw_fail=0;
+		if(pw_fail_stored!=0)
+		{
+			pw_fail_stored=0;
+			Flash_Store_Config();
+		}
 	  TimerInit( &ATcommandsTimer, OnTimerATcommandsEvent );
     TimerSetValue(  &ATcommandsTimer, 300000);//timeout=5 min
     TimerStart( &ATcommandsTimer );
@@ -3737,8 +3760,77 @@ static uint8_t at_PASSWORD_comp(char *argv)
     atcmd_index = 0;
     memset(atcmd, 0xff, ATCMD_SIZE);
 		LOG_PRINTF(LL_DEBUG,"Incorrect Password\n\r");
+		/* The BLE module sits on the same UART and its own messages arrive here too.
+		   Only valid hex of the right length counts as an attempt; anything else can
+		   never match, so not counting it gives nothing away.
+		   3 free attempts, then 30 s, 60 s, ... up to 32 min per further attempt.
+		   The counter is stored, a reset does not hand out new free attempts. */
+		if((scan_len==password_len)&&(++pw_fail>=3))
+		{
+			if(pw_fail>9)
+				pw_fail=9;
+			pw_fail_stored=pw_fail;
+			Flash_Store_Config();
+			pw_lock_start();
+		}
 		return 0;
   }
+}
+
+static void pw_lock_start(void)
+{
+	pw_locked=true;
+	TimerInit( &PwLockTimer, OnPwLockEvent );
+	TimerSetValue( &PwLockTimer, 30000UL<<(pw_fail-3) );
+	TimerStart( &PwLockTimer );
+}
+
+/* call once after Flash_Read_Config() */
+void linkwan_at_lock_restore(void)
+{
+	if(pw_fail_stored>=3)
+	{
+		pw_fail=pw_fail_stored;
+		pw_lock_start();
+	}
+}
+
+static void OnPwLockEvent(void)
+{
+  pw_locked=false;
+  TimerStop( &PwLockTimer );
+}
+
+static int at_ble_func(int opt, int argc, char *argv[])
+{
+    int ret = LWAN_PARAM_ERROR;
+
+    switch(opt) {
+        case QUERY_CMD: {
+            ret = LWAN_SUCCESS;
+            snprintf((char *)atcmd, ATCMD_SIZE, "%d\r\n", !ble_off);
+            break;
+        }
+        case SET_CMD: {
+            if(argc < 1) break;
+            if((argv[0][0]=='0' || argv[0][0]=='1') && argv[0][1]=='\0')
+            {
+                ble_off = (argv[0][0]=='0');
+                ret = LWAN_SUCCESS;
+                write_config_in_flash_status=1;
+                snprintf((char *)atcmd, ATCMD_SIZE, "Attention:Take effect after ATZ\r\n");
+            }
+            break;
+        }
+        case DESC_CMD: {
+            ret = LWAN_SUCCESS;
+            snprintf((char *)atcmd, ATCMD_SIZE, "0: Bluetooth off after boot (ACT button still wakes it), 1: on for 60 s\r\n");
+            break;
+        }
+        default: break;
+    }
+
+    return ret;
 }
 
 static void OnTimerATcommandsEvent(void)

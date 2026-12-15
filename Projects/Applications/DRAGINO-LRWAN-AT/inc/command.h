@@ -90,6 +90,7 @@
 
 void set_at_receive(uint8_t AppPort, uint8_t* Buff, uint8_t BuffSize);
 void linkwan_at_init(void);
+void linkwan_at_lock_restore(void);
 void linkwan_at_process(void);
 void linkwan_serial_input(uint8_t cmd);
 int linkwan_serial_output(uint8_t *buffer, int len);
